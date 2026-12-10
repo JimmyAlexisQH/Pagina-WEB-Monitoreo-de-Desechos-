@@ -1,0 +1,31 @@
+@extends('layouts.app')
+@section('title', 'Seguimiento de reporte')
+@section('content')
+<div class="mb-5"><a class="text-sm font-semibold text-emerald-800 hover:underline" href="{{ route('dashboard') }}">← Volver al panel</a></div>
+<div class="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
+    <section class="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm">
+        <div class="border-b border-stone-200 bg-stone-50 p-6 sm:p-8"><p class="text-sm font-bold uppercase tracking-[.14em] text-emerald-700">{{ $report->category->name }}</p><div class="mt-2 flex flex-wrap items-start justify-between gap-3"><h1 class="text-2xl font-bold tracking-tight sm:text-3xl">{{ $report->title }}</h1>
+            @php($statusTone = ['received' => 'border border-stone-300 bg-stone-50 text-stone-900', 'assigned' => 'border border-stone-200 bg-white text-stone-900', 'in_progress' => 'border border-emerald-200 bg-emerald-50 text-emerald-900', 'resolved' => 'border border-emerald-200 bg-emerald-50 text-emerald-900', 'not_procedent' => 'border border-stone-300 bg-stone-100 text-stone-700'][$report->status] ?? 'border border-stone-300 bg-stone-100 text-stone-700')
+            <span class="rounded-full px-3 py-1.5 text-sm font-bold {{ $statusTone }}">{{ \App\Http\Controllers\ReportController::statusLabel($report->status) }}</span></div>
+            @if(auth()->user()->hasRole('admin'))<p class="mt-3 text-sm text-stone-600">Titular: {{ $report->citizen->name }} · {{ $report->citizen->email }}</p>@endif
+        </div>
+        <div class="p-6 sm:p-8"><p class="whitespace-pre-line leading-relaxed text-stone-700">{{ $report->description }}</p>
+        <div class="mt-6 rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:p-5"><div class="flex items-center gap-2"><span class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800" aria-hidden="true">⌖</span><h2 class="font-bold">Ubicación</h2></div><p class="mt-3 text-sm text-stone-700">{{ $report->location_label ?: 'Sin referencia indicada' }}</p>
+            @if(auth()->user()->hasRole('admin') || (auth()->user()->hasRole('environmental_staff') && $report->assigned_to === auth()->id()))
+                @if($report->latitude !== null && $report->longitude !== null)<p class="mt-2 text-xs text-stone-500">Coordenadas exactas (vista autorizada): {{ number_format($report->latitude, 5) }}, {{ number_format($report->longitude, 5) }}</p>@endif
+            @else<p class="mt-2 text-xs text-stone-500">Las coordenadas exactas no se muestran en esta vista.</p>@endif
+        </div>
+        <section class="mt-7 rounded-2xl border border-stone-200 p-4 sm:p-5"><h2 class="font-bold">Fotografías privadas</h2><div class="mt-3 max-w-sm">@include('reports._photo-gallery', ['photos' => $report->photos, 'report' => $report])</div></section>
+        <section class="mt-8"><div class="flex items-center gap-3"><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-lg font-bold text-emerald-800" aria-hidden="true">↗</span><div><h2 class="font-bold">Historial del reporte</h2><p class="text-sm text-stone-600">Actualizaciones registradas</p></div></div><ol class="ml-5 mt-5 space-y-5 border-l-2 border-emerald-200 pl-5">@foreach($report->history as $entry)<li class="relative"><span class="absolute -left-[1.91rem] top-1 h-3 w-3 rounded-full border-2 border-white bg-emerald-700 ring-2 ring-emerald-100" aria-hidden="true"></span><p class="font-semibold">{{ \App\Http\Controllers\ReportController::statusLabel($entry->status) }}</p><p class="mt-1 text-xs text-stone-500">{{ $entry->created_at?->format('d/m/Y H:i') }} · {{ $entry->user?->name ?? 'Sistema' }}</p>@if($entry->note)<p class="mt-2 text-sm text-stone-700">{{ $entry->note }}</p>@endif</li>@endforeach</ol></section>
+        </div>
+    </section>
+    <aside class="space-y-5">
+        @if(auth()->user()->hasRole('admin'))
+        <section class="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6"><span class="text-xs font-bold uppercase tracking-[.14em] text-emerald-700">Gestión</span><h2 class="mt-1 text-lg font-bold">Asignación</h2><p class="mt-1 text-sm text-stone-600">Personal actual: {{ $report->assignee?->name ?? 'Sin asignar' }}</p><form class="mt-4 space-y-4" method="POST" action="{{ route('reports.assign', $report) }}">@csrf<label class="block text-sm font-semibold text-stone-700">Seleccionar personal<select required name="assigned_to" class="mt-2 min-h-11 w-full rounded-xl border-stone-300 px-3"><option value="">Elegir cuenta</option>@foreach(\App\Models\User::where('role','environmental_staff')->orderBy('name')->get() as $person)<option value="{{ $person->id }}" @selected($report->assigned_to === $person->id)>{{ $person->name }}</option>@endforeach</select></label><button class="min-h-11 w-full rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-900">Asignar reporte</button></form></section>
+        @endif
+        @if(auth()->user()->hasRole('admin') || (auth()->user()->hasRole('environmental_staff') && $report->assigned_to === auth()->id()))
+        <section class="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6"><span class="text-xs font-bold uppercase tracking-[.14em] text-emerald-700">Seguimiento</span><h2 class="mt-1 text-lg font-bold">Actualizar estado</h2><p class="mt-2 text-xs text-stone-600">El flujo de transiciones institucional permanece pendiente.</p><form class="mt-4 space-y-4" method="POST" action="{{ route('reports.status', $report) }}">@csrf @method('PATCH')<label class="block text-sm font-semibold text-stone-700">Nuevo estado<select name="status" class="mt-2 min-h-11 w-full rounded-xl border-stone-300 px-3">@foreach($statuses as $key => $label)<option value="{{ $key }}" @selected($report->status === $key)>{{ $label }}</option>@endforeach</select></label><label class="block text-sm font-semibold text-stone-700">Nota de seguimiento<textarea maxlength="1000" rows="3" name="note" class="mt-2 w-full rounded-xl border-stone-300 px-3 py-3"></textarea></label><button class="min-h-11 w-full rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-900">Guardar actualización</button></form></section>
+        @endif
+    </aside>
+</div>
+@endsection
